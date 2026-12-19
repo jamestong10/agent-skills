@@ -1,0 +1,13 @@
+name = "REPLACE_NAME"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "REPLACE_NAME"
+database_id = "REPLACE_D1_ID"
+
+[triggers]
+crons = ["* * * * *"]

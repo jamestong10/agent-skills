@@ -1,0 +1,29 @@
+name: Validate skills
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate skill metadata
+        run: |
+          ruby -ryaml -e '
+            Dir["skills/*/SKILL.md"].each do |path|
+              meta = YAML.safe_load(File.read(path))
+              abort path unless meta["name"] == File.basename(File.dirname(path)) && !meta["description"].to_s.strip.empty?
+            end'
+      - run: node --test tests/*.mjs
+      - run: npm ci && npm test
+        working-directory: skills/line-agent-bridge/assets/worker
+      - name: Test installation
+        run: |
+          cd "$RUNNER_TEMP"
+          npx --yes skills@1.11.0 add "$GITHUB_WORKSPACE" --skill line-agent-bridge -a codex -y
+          test -f .agents/skills/line-agent-bridge/assets/worker/migrations/0001_pending.sql
+          node --check .agents/skills/line-agent-bridge/scripts/bridge.mjs
