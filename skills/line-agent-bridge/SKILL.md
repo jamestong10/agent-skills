@@ -1,6 +1,6 @@
 ---
 name: line-agent-bridge
-description: Set up, deploy, diagnose or operate a LINE Messaging API bridge using Cloudflare Workers and D1. Use for LINE 官方帳號串接、查詢 LINE 待處理訊息、回覆與確認處理. Supports any audience and agent.
+description: Set up, deploy, diagnose or operate a LINE Messaging API bridge using Cloudflare Workers, D1 and optional KV. Use for LINE 官方帳號串接、查詢 LINE 待處理訊息、回覆與確認處理. Supports any audience and agent.
 ---
 
 # LINE Agent Bridge

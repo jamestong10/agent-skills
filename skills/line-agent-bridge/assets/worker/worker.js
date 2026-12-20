@@ -26,7 +26,29 @@ function accepted(event) {
   return Array.isArray(mentions) && mentions.some(m => m?.isSelf === true);
 }
 
-async function reply(token, replyToken) {
+async function replyBatch(env, events) {
+  const tokens = events.map(event => event.replyToken).filter(validId);
+  if (!tokens.length) return;
+
+  let text = "收到，我先記下來，處理好再回你";
+  if (env.CONFIG) {
+    try {
+      const settings = await env.CONFIG.get("auto_reply", "json");
+      if (settings?.enabled === false) return;
+      if (settings?.enabled !== true || !validId(settings.text) || settings.text.length > 5000) {
+        console.warn("Missing or invalid auto_reply configuration");
+        return;
+      }
+      text = settings.text;
+    } catch {
+      console.warn("Unable to read auto_reply configuration");
+      return;
+    }
+  }
+  await Promise.all(tokens.map(token => reply(env.LINE_CHANNEL_ACCESS_TOKEN, token, text)));
+}
+
+async function reply(token, replyToken, text) {
   try {
     const response = await fetch("https://api.line.me/v2/bot/message/reply", {
       method: "POST",
@@ -37,7 +59,7 @@ async function reply(token, replyToken) {
       },
       body: JSON.stringify({
         replyToken,
-        messages: [{ type: "text", text: "收到，我先記下來，處理好再回你" }],
+        messages: [{ type: "text", text }],
       }),
       signal: AbortSignal.timeout(5000),
     });
@@ -179,11 +201,7 @@ export default {
       const inserted = messages.length ? await enqueue(env.DB, messages) : [];
       if (inserted.length) {
         if (env.LINE_CHANNEL_ACCESS_TOKEN) {
-          for (const event of inserted) {
-            if (validId(event.replyToken)) {
-              ctx.waitUntil(reply(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken));
-            }
-          }
+          ctx.waitUntil(replyBatch(env, inserted));
         }
         if (env.AGENT_WEBHOOK_URL && env.AGENT_WEBHOOK_TOKEN) {
           ctx.waitUntil(notifyAgent(env));

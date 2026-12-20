@@ -32,7 +32,7 @@ Enter values at the prompts. Use the LINE channel secret and a distinct random r
 
 ## Optional behavior
 
-- To enable immediate confirmation, run `npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN`. It uses the reply token for every accepted message with a reply token, before any client audience checks. Leave unset for no automatic reply. Edit the text in worker.js and corresponding tests to customize.
+- To enable immediate confirmation, run `npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN`. It uses the reply token for every accepted message with a reply token, before any client audience checks. Leave unset for no automatic reply. For dynamic text and an on/off switch see the optional KV configuration below.
 - Configure both AGENT_WEBHOOK_URL and AGENT_WEBHOOK_TOKEN with Wrangler secret put to notify an HTTPS listener. Validate the bearer token there. The body is `{"type":"line.pending"}`. Have the listener trigger one queue consumer. Otherwise poll from an external scheduler. Installation does not start a listener or scheduler.
 - Direct messages and explicit bot mentions in groups or rooms are accepted. The public /count endpoint exposes backlog size. Data expires after 24 hours and a minute cron deletes expired rows. To change retention adjust RETENTION_HOURS and the expiry tests, then retest and redeploy.
 
@@ -43,3 +43,24 @@ Inject LINE_RELAY_URL (HTTPS origin without a path), RELAY_SHARED_SECRET and, fo
 If health succeeds but count fails, check DB and migrations. A pending 401 indicates a relay secret mismatch. For webhook 401 check the channel secret. For missing confirmations check Worker access token and LINE response status without logging payloads. For updates, run npm test and compare configuration before deploying with --keep-vars. Record the deployed version.
 
 [LINE webhook setup](https://developers.line.biz/en/docs/messaging-api/receiving-messages/) · [Push retries](https://developers.line.biz/en/docs/messaging-api/retrying-api-request/) · [Cloudflare D1](https://developers.cloudflare.com/d1/)
+
+## Optional KV configuration for automatic replies
+
+Keep the queue, deduplication, counts and ACKs in D1. Store only non-sensitive reply settings in a dedicated KV namespace. Keep the access token in Worker secrets. Skip this section to use the built-in text.
+
+From the deployment directory, create a namespace or reuse a dedicated one. Replace REPLACE_KV_ID with the returned ID. For a new namespace, initialize the key before deploying. Check existing settings before overwriting them.
+
+```sh
+npx wrangler kv namespace create my-line-reply-config --update-config=false
+npx wrangler kv key put auto_reply '{"enabled":true,"text":"Message received."}' --namespace-id REPLACE_KV_ID --remote
+```
+
+Append the binding to wrangler.toml once and deploy after reviewing the target.
+
+```toml
+[[kv_namespaces]]
+binding = "CONFIG"
+id = "REPLACE_KV_ID"
+```
+
+After deployment, update auto_reply via the dashboard or Wrangler without redeploying. Use `{"enabled":false}` to pause. When enabled, provide nonblank text up to 5000 UTF-16 code units. With CONFIG bound, missing, unreadable or malformed settings skip the confirmation. D1 processing and agent notifications continue. KV updates may take 60 seconds or more to propagate. Do not use this setting for access control.

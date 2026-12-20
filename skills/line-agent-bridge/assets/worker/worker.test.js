@@ -102,7 +102,7 @@ test("concurrent webhooks and ack preserve unrelated events", async t => {
   assert.deepEqual(items.map(item => item.event.webhookEventId).sort(), [...ids, "shared"].sort());
 });
 
-async function setupWebhook(t, outboundService, url = "https://agent.example.org/hooks/line", token = "") {
+async function setupWebhook(t, outboundService, url = "https://agent.example.org/hooks/line", token = "", useKV = false) {
   const mf = new Miniflare({
     modules: true,
     scriptPath: "harness.mjs",
@@ -123,6 +123,7 @@ async function setupWebhook(t, outboundService, url = "https://agent.example.org
     `,
     compatibilityDate: "2025-09-01",
     d1Databases: ["DB"],
+    kvNamespaces: useKV ? ["CONFIG"] : [],
     bindings: {
       LINE_CHANNEL_SECRET: "channel",
       RELAY_SHARED_SECRET: "relay",
@@ -147,7 +148,7 @@ async function setupWebhook(t, outboundService, url = "https://agent.example.org
     assert.equal(res.status, valid ? 200 : 401);
     await res.text();
   }
-  return { pending, submit };
+  return { pending, submit, config: useKV ? await mf.getKVNamespace("CONFIG") : null };
 }
 
 test("notify once after commit with a separate credential and no LINE content", async t => {
@@ -237,4 +238,31 @@ test("expired messages disappear before scheduled cleanup even without further t
   assert.equal(await size(), 2);
   await worker.scheduled({}, env);
   assert.equal(await size(), 1);
+});
+
+test("KV controls confirmations independently of D1 and notifications", async t => {
+  const replies = [];
+  let notifications = 0;
+  const { pending, submit, config } = await setupWebhook(t, async req => {
+    if (req.url === "https://api.line.me/v2/bot/message/reply") {
+      const body = await req.json();
+      replies.push([body.replyToken, body.messages[0].text]);
+    } else {
+      notifications++;
+    }
+    return new Response(null, { status: 204 });
+  }, undefined, "line-token", true);
+  const message = id => ({ ...direct, webhookEventId: id, replyToken: id });
+  await submit([message("missing")]);
+  await config.put("auto_reply", JSON.stringify({ enabled: true, text: "已收到" }));
+  await submit([message("a"), message("b"), message("a")]);
+  await config.put("auto_reply", JSON.stringify({ enabled: false }));
+  await submit([message("off")]);
+  await config.put("auto_reply", "{");
+  await submit([message("broken")]);
+  await config.put("auto_reply", JSON.stringify({ enabled: true, text: " " }));
+  await submit([message("blank")]);
+  assert.deepEqual(replies.sort(), [["a", "已收到"], ["b", "已收到"]]);
+  assert.equal(notifications, 5);
+  assert.equal((await pending()).count, 6);
 });
